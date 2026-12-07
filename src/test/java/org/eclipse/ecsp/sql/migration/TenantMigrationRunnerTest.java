@@ -39,6 +39,7 @@
 
 package org.eclipse.ecsp.sql.migration;
 
+import org.awaitility.Awaitility;
 import org.eclipse.ecsp.sql.migration.MigrationDataSourceResolver.DatabaseTarget;
 import org.eclipse.ecsp.sql.migration.MigrationDataSourceResolver.MigrationSession;
 import org.eclipse.ecsp.sql.migration.MigrationException.MigrationErrorCode;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.Test;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -56,6 +58,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,6 +67,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import static org.eclipse.ecsp.sql.migration.MigrationDataSourceResolver.normalizeJdbcUrl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -93,7 +98,7 @@ class TenantMigrationRunnerTest {
     private static final int TWO_WORKERS = 2;
     private static final int MANY_TENANTS = 6;
     private static final int AWAIT_SECONDS = 10;
-    private static final long SLOW_MIGRATION_MILLIS = 100L;
+    private static final long OBSERVATION_MILLIS = 200L;
 
     private SqlDaoLiquibaseProperties properties;
     private MigrationDataSourceResolver resolver;
@@ -201,13 +206,24 @@ class TenantMigrationRunnerTest {
         properties.setParallelism(TWO_WORKERS);
         AtomicInteger running = new AtomicInteger();
         AtomicInteger peak = new AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
         doAnswer(invocation -> {
             peak.accumulateAndGet(running.incrementAndGet(), Math::max);
-            Thread.sleep(SLOW_MIGRATION_MILLIS);
+            release.await(AWAIT_SECONDS, TimeUnit.SECONDS);
             running.decrementAndGet();
             return migrated.add(invocation.getArgument(1));
         }).when(liquibaseService).runMigrations(any(), anyString(), any(), anyString());
-        runner.migrateAllTenants(tenants(MANY_TENANTS), Set.of(), session);
+        CompletableFuture<Set<String>> result = CompletableFuture.supplyAsync(
+                () -> runner.migrateAllTenants(tenants(MANY_TENANTS), Set.of(), session));
+        try {
+            // Every worker is blocked, so a third concurrent migration would show up during the observation window.
+            Awaitility.await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .during(Duration.ofMillis(OBSERVATION_MILLIS))
+                    .until(() -> running.get() == TWO_WORKERS);
+        } finally {
+            release.countDown();
+        }
+        result.join();
         assertEquals(MANY_TENANTS, migrated.size());
         assertTrue(peak.get() <= TWO_WORKERS, "peak concurrency was " + peak.get());
     }
@@ -319,8 +335,8 @@ class TenantMigrationRunnerTest {
     @Test
     void rollbackIsNeverRetried() {
         doThrow(failure("t1")).when(liquibaseService).rollbackMigrations(any(), eq("t1"), any(), anyInt());
-        assertThrows(MigrationException.class,
-                () -> runner.rollbackTenant("t1", tenant(DB_A, "tenant1"), null, ROLLBACK_COUNT));
+        TenantDatabaseProperties tenant = tenant(DB_A, "tenant1");
+        assertThrows(MigrationException.class, () -> runner.rollbackTenant("t1", tenant, null, ROLLBACK_COUNT));
         verify(liquibaseService).rollbackMigrations(any(), eq("t1"), any(), anyInt());
     }
 
@@ -364,7 +380,7 @@ class TenantMigrationRunnerTest {
     @Test
     void tenantLockIsStablePerTenant() {
         assertSame(runner.tenantLock("t1"), runner.tenantLock("t1"));
-        assertFalse(runner.tenantLock("t1") == runner.tenantLock("t2"));
+        assertNotSame(runner.tenantLock("t1"), runner.tenantLock("t2"));
     }
 
     @Test

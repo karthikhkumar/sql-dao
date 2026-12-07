@@ -296,15 +296,11 @@ public class TenantAwareDataSource {
     }
 
     /**
-     * Adds or updates a tenant with Liquibase enabled. Configuration errors are always rejected.
+     * Adds or updates a tenant with Liquibase enabled. A tenant with configuration errors is registered without
+     * being migrated.
      */
     private boolean performAddOrUpdateWithMigration(String tenantId, TenantDatabaseProperties tenantDatabaseProperties,
             TenantMigrationRunner migrationRunner) throws InterruptedException, SQLException {
-        List<String> configurationErrors = migrationRunner.validateTenant(tenantId, tenantDatabaseProperties);
-        if (!configurationErrors.isEmpty()) {
-            logger.warning("Rejected tenant " + tenantId + ": " + configurationErrors);
-            return false;
-        }
         Lock tenantLock = migrationRunner.tenantLock(tenantId);
         tenantLock.lock();
         try {
@@ -329,9 +325,14 @@ public class TenantAwareDataSource {
                 return false;
             }
             testConnection(tenantId, newDataSource);
-            boolean migrated = migrationRunner.migrateTenant(tenantId, tenantDatabaseProperties, newDataSource);
-            if (!migrated) {
-                logger.warning("Migration failed for tenant " + tenantId + "; registering it anyway");
+            List<String> configurationErrors = migrationRunner.validateTenant(tenantId, tenantDatabaseProperties);
+            if (!configurationErrors.isEmpty()) {
+                logger.warning(String.format("Rejected migration of tenant %s: %s", tenantId, configurationErrors));
+            } else {
+                boolean migrated = migrationRunner.migrateTenant(tenantId, tenantDatabaseProperties, newDataSource);
+                if (!migrated) {
+                    logger.warning(String.format("Migration failed for tenant %s; registering it anyway", tenantId));
+                }
             }
             Optional<DataSource> previousDataSource = swapRoute(tenantId, tenantDatabaseProperties, newDataSource);
             registered = true;

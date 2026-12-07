@@ -89,8 +89,9 @@ class LiquibaseMigrationServiceTest {
 
     @Test
     void setsTenantThenSharedSearchPathBeforeLiquibaseAndWrapsFailures() throws SQLException {
+        String changeLog = properties.getChangeLog();
         MigrationException exception = assertThrows(MigrationException.class,
-                () -> service.runMigrations(connection, "t1", "tenant1", properties.getChangeLog()));
+                () -> service.runMigrations(connection, "t1", "tenant1", changeLog));
         verify(statement).execute("SET search_path TO \"tenant1\", \"public\"");
         assertEquals(MigrationErrorCode.MIGRATION_FAILED, exception.getErrorCode());
         assertEquals("t1", exception.getTenantId());
@@ -105,8 +106,8 @@ class LiquibaseMigrationServiceTest {
 
     @Test
     void tenantWithoutSchemaKeepsItsSearchPath() throws SQLException {
-        assertThrows(MigrationException.class,
-                () -> service.runMigrations(connection, "t1", null, properties.getChangeLog()));
+        String changeLog = properties.getChangeLog();
+        assertThrows(MigrationException.class, () -> service.runMigrations(connection, "t1", null, changeLog));
         verify(statement, never()).execute(anyString());
     }
 

@@ -145,10 +145,14 @@ class TenantAwareDataSourceMigrationTest {
     }
 
     @Test
-    void configurationErrorsAreRejectedBeforeAnyPoolIsCreated() throws Exception {
+    void configurationErrorsSkipTheMigrationButStillRegisterTheTenant() {
         when(migrationRunner.validateTenant(TENANT, newProperties)).thenReturn(List.of("bad schema"));
-        assertFalse(tenantAwareDataSource.addOrUpdateTenantDataSource(TENANT, newProperties));
-        verify(postgresDbConfig, never()).initDataSource(anyString(), any());
+        assertTrue(tenantAwareDataSource.addOrUpdateTenantDataSource(TENANT, newProperties));
+        verify(migrationRunner, never()).migrateTenant(anyString(), any(), any());
+        assertSame(newPool, targetDataSources.get(TENANT));
+        assertSame(newProperties, tenantConfigMap.get(TENANT));
+        verify(postgresDbConfig).cleanupDataSource(previousPool);
+        verify(postgresDbConfig, never()).restoreCredentialsProvider(anyString(), any());
     }
 
     @Test

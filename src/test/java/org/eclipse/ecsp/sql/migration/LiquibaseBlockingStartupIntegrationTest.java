@@ -183,14 +183,14 @@ class LiquibaseBlockingStartupIntegrationTest extends LiquibaseSpringTestSupport
     }
 
     @Test
-    void onboardingRejectsTenantUrlThatCarriesCurrentSchema() throws Exception {
+    void onboardingWithUrlThatCarriesCurrentSchemaRegistersTheTenantUnmigrated() throws Exception {
         TenantDatabaseProperties tenant = tenantProperties(postgres.getJdbcUrl() + "&currentSchema=other",
                 "spring_d", "springDPool");
 
-        assertFalse(tenantAwareDataSource.addOrUpdateTenantDataSource("tenantd", tenant));
+        assertTrue(tenantAwareDataSource.addOrUpdateTenantDataSource("tenantd", tenant));
 
-        assertFalse(targetDataSources.containsKey("tenantd"));
-        assertFalse(schemaExists("spring_d"), "nothing may be created for a rejected tenant");
+        assertTrue(targetDataSources.containsKey("tenantd"));
+        assertFalse(schemaExists("spring_d"), "a tenant with configuration errors is never migrated");
     }
 
     @Test

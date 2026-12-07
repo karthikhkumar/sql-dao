@@ -66,6 +66,7 @@ public class SchemaProvisioningService {
     private static final Logger LOGGER = LoggerFactory.getLogger(SchemaProvisioningService.class);
 
     private static final Pattern SCHEMA_NAME = Pattern.compile("^[a-z_][a-z0-9_]{0,62}$");
+    private static final String INVALID_SCHEMA_NAME = "Invalid schema name '";
     private static final String RESERVED_PREFIX = "pg_";
     private static final String INFORMATION_SCHEMA = "information_schema";
     private static final Set<String> DUPLICATE_SQL_STATES = Set.of("42P06", "23505");
@@ -105,13 +106,13 @@ public class SchemaProvisioningService {
      */
     public void validateSharedSchemaName(String schema) {
         if (schema == null || !SCHEMA_NAME.matcher(schema).matches()) {
-            throw invalid("Invalid schema name '" + schema + "': it must match " + SCHEMA_NAME.pattern());
+            throw invalid(INVALID_SCHEMA_NAME + schema + "': it must match " + SCHEMA_NAME.pattern());
         }
         if (schema.startsWith(RESERVED_PREFIX)) {
-            throw invalid("Invalid schema name '" + schema + "': names starting with pg_ are reserved");
+            throw invalid(INVALID_SCHEMA_NAME + schema + "': names starting with pg_ are reserved");
         }
         if (INFORMATION_SCHEMA.equals(schema)) {
-            throw invalid("Invalid schema name '" + schema + "': it is reserved by PostgreSQL");
+            throw invalid(INVALID_SCHEMA_NAME + schema + "': it is reserved by PostgreSQL");
         }
     }
 
@@ -132,7 +133,7 @@ public class SchemaProvisioningService {
                 return;
             }
             try (Statement statement = connection.createStatement()) {
-                statement.execute("CREATE SCHEMA IF NOT EXISTS " + quote(schema));
+                statement.execute("CREATE SCHEMA IF NOT EXISTS " + quote(schema)); // NOSONAR validated and quoted
             }
             LOGGER.info("Created schema {} for tenant {}", schema, tenantId);
         } catch (SQLException e) {

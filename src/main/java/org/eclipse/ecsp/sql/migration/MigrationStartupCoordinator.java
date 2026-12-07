@@ -61,6 +61,7 @@ import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runs the startup migration phases.
@@ -88,7 +89,7 @@ public class MigrationStartupCoordinator implements InitializingBean, Disposable
     private final Map<String, TenantDatabaseProperties> tenantConfigMap;
     private final boolean multitenancyEnabled;
     private final AtomicBoolean afterReadyStarted = new AtomicBoolean();
-    private volatile ExecutorService executor;
+    private final AtomicReference<ExecutorService> executor = new AtomicReference<>();
 
     /**
      * Creates the coordinator.
@@ -147,12 +148,13 @@ public class MigrationStartupCoordinator implements InitializingBean, Disposable
                 || !this.afterReadyStarted.compareAndSet(false, true)) {
             return;
         }
-        this.executor = Executors.newSingleThreadExecutor(runnable -> {
+        ExecutorService migrationExecutor = Executors.newSingleThreadExecutor(runnable -> {
             Thread thread = new Thread(runnable, THREAD_NAME);
             thread.setDaemon(true);
             return thread;
         });
-        this.executor.execute(this::runAfterReady);
+        this.executor.set(migrationExecutor);
+        migrationExecutor.execute(this::runAfterReady);
     }
 
     /**
@@ -160,7 +162,7 @@ public class MigrationStartupCoordinator implements InitializingBean, Disposable
      */
     @Override
     public void destroy() {
-        ExecutorService current = this.executor;
+        ExecutorService current = this.executor.getAndSet(null);
         if (current != null) {
             current.shutdownNow();
         }

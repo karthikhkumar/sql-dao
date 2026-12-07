@@ -39,11 +39,13 @@
 
 package org.eclipse.ecsp.sql.migration;
 
+import org.awaitility.Awaitility;
 import org.eclipse.ecsp.sql.migration.MigrationException.MigrationErrorCode;
 import org.eclipse.ecsp.sql.migration.SqlDaoLiquibaseProperties.MigrationRetryProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,6 +62,7 @@ class MigrationRetryExecutorTest {
     private static final int THREE_ATTEMPTS = 3;
     private static final long DELAY_MS = 40L;
     private static final long LONG_DELAY_MS = 30_000L;
+    private static final int AWAIT_SECONDS = 10;
 
     private SqlDaoLiquibaseProperties properties;
     private MigrationRetryExecutor executor;
@@ -174,11 +177,8 @@ class MigrationRetryExecutorTest {
         properties.getRetry().setDelayMs(LONG_DELAY_MS);
         Thread testThread = Thread.currentThread();
         Thread interrupter = new Thread(() -> {
-            try {
-                Thread.sleep(DELAY_MS);
-            } catch (InterruptedException e) {
-                return;
-            }
+            Awaitility.await().atMost(Duration.ofSeconds(AWAIT_SECONDS))
+                    .until(() -> testThread.getState() == Thread.State.TIMED_WAITING);
             testThread.interrupt();
         });
         interrupter.start();

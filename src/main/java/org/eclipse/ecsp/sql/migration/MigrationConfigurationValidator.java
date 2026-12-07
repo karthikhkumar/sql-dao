@@ -121,7 +121,8 @@ public class MigrationConfigurationValidator {
         if (StringUtils.isBlank(this.properties.getChangeLog())) {
             errors.add("sqldao.liquibase.change-log is required when sqldao.liquibase.enabled=true");
         }
-        if (this.environment.getProperty(MigrationConstants.DEFER_DATASOURCE_INITIALIZATION, Boolean.class, false)) {
+        if (Boolean.TRUE.equals(
+                this.environment.getProperty(MigrationConstants.DEFER_DATASOURCE_INITIALIZATION, Boolean.class))) {
             errors.add(MigrationConstants.DEFER_DATASOURCE_INITIALIZATION + "=true is not supported: it makes "
                     + "Hibernate initialize before the Liquibase migrations");
         }

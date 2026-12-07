@@ -77,7 +77,7 @@ class LiquibaseAfterReadyFailureIntegrationTest extends LiquibaseSpringTestSuppo
     private ReadinessRecorder recorder;
 
     @Test
-    void keepsAcceptingTrafficWhenMigrationsFail() throws Exception {
+    void keepsAcceptingTrafficWhenMigrationsFail() {
         AvailabilityChangeEvent.publish(context, this, ReadinessState.ACCEPTING_TRAFFIC);
 
         await().atMost(TIMEOUT_SECONDS, TimeUnit.SECONDS).pollInterval(POLL_MILLIS, TimeUnit.MILLISECONDS)
