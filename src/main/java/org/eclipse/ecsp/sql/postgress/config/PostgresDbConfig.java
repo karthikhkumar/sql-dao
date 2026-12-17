@@ -47,6 +47,7 @@ import com.zaxxer.hikari.HikariPoolMXBean;
 import jakarta.annotation.PreDestroy;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.ecsp.sql.authentication.CredentialsProvider;
+import org.eclipse.ecsp.sql.authentication.DefaultPostgresDbCredentialsProvider;
 import org.eclipse.ecsp.sql.dao.constants.HealthConstants;
 import org.eclipse.ecsp.sql.dao.constants.MultitenantConstants;
 import org.eclipse.ecsp.sql.dao.constants.PostgresDbConstants;
@@ -280,8 +281,7 @@ public class PostgresDbConfig {
         credentialsProvider.refreshCredentials();
         LOGGER.info("Completed Postgres refresh Job for tenant ID: {}.", tenantId);
 
-        props.setUserName(credentialsProvider.getUserName());
-        props.setPassword(credentialsProvider.getPassword());
+        applyProviderCredentials(props, credentialsProvider);
 
         LOGGER.debug("Cleaning up existing connections for tenant ID: {}.", tenantId);
         cleanupConnections(targetDataSources.get(tenantId));
@@ -385,8 +385,7 @@ public class PostgresDbConfig {
         CredentialsProvider credsProvider = credsProviderMap.get(tenantId);
         LOGGER.info("Initializing datasource for tenant: {}", tenantId);
         try {
-            dbProperties.setUserName(credsProvider.getUserName());
-            dbProperties.setPassword(credsProvider.getPassword());
+            applyProviderCredentials(dbProperties, credsProvider);
             validate(dbProperties);
             return createAndGetDataSource(dbProperties);
         } catch (Exception exception) {
@@ -395,8 +394,7 @@ public class PostgresDbConfig {
             int dataSourceRetryCount = dbProperties.getDataSourceRetryCount();
             DataSource dataSource = targetDataSources.get(tenantId);
             while (dataSourceRetryCount > 0 && dataSource == null) {
-                dbProperties.setUserName(credsProvider.getUserName());
-                dbProperties.setPassword(credsProvider.getPassword());
+                applyProviderCredentials(dbProperties, credsProvider);
                 try {
                     --dataSourceRetryCount;
                     LOGGER.info("Retrying datasource creation for tenant: {}, attempts left: {}",
@@ -422,6 +420,25 @@ public class PostgresDbConfig {
             this.retryConnectionCreation(tenantId, dbProperties);
         }
         return null;
+    }
+
+    /**
+     * Copies the credentials of the provider into the datasource properties. In multitenancy mode the shared
+     * {@link DefaultPostgresDbCredentialsProvider} only holds the global {@code postgres.username} and
+     * {@code postgres.password}, so the tenant's own {@code user-name} and {@code password} take precedence and the
+     * global values are used only when the tenant leaves them blank. Any other provider, and the single-tenant mode,
+     * always supply the credentials.
+     */
+    private void applyProviderCredentials(DatabaseProperties dbProperties, CredentialsProvider credsProvider) {
+        if (isMultitenancyEnabled && credsProvider instanceof DefaultPostgresDbCredentialsProvider) {
+            dbProperties.setUserName(
+                    StringUtils.defaultIfBlank(dbProperties.getUserName(), credsProvider.getUserName()));
+            dbProperties.setPassword(
+                    StringUtils.defaultIfBlank(dbProperties.getPassword(), credsProvider.getPassword()));
+            return;
+        }
+        dbProperties.setUserName(credsProvider.getUserName());
+        dbProperties.setPassword(credsProvider.getPassword());
     }
 
     /**

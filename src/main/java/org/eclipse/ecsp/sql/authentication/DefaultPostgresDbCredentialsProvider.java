@@ -49,7 +49,9 @@ import java.util.Map;
 /**
  * Default database Credential Provider.
  * Refresh is not required for this implementation.
- * It only provides username and password as credentials.
+ * It only provides username and password as credentials, read from {@code postgres.username} and
+ * {@code postgres.password}. In multitenancy mode these are only a fallback: a tenant's own
+ * {@code tenants.profile.<tenant>.user-name} and {@code password} take precedence.
  */
 @Component("defaultPostgresDbCredentialsProvider")
 public class DefaultPostgresDbCredentialsProvider implements PostgresDbCredentialsProvider {
